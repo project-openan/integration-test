@@ -101,8 +101,13 @@ def complete_run_batch(execution_id: str, psop_id: str, revision: str, *,
 
 def post_batch(base_url: str, token: str, batch: list[dict], *,
                verify_tls: bool = False, ca_cert: str | None = None,
+               client_cert: str | None = None, client_key: str | None = None,
                timeout: int = 60) -> HttpResult:
-    """POST one CloudEvents batch with the reporter credential."""
+    """POST one CloudEvents batch with the reporter credential.
+
+    The optional client-certificate pair serves the mTLS profiles, where
+    the ingest transport itself requires a verified client certificate.
+    """
     return request(
         "POST", base_url.rstrip("/") + INGEST_PATH,
         json_body=batch,
@@ -111,6 +116,7 @@ def post_batch(base_url: str, token: str, batch: list[dict], *,
             f"Content-Type: {BATCH_CONTENT_TYPE}",
         ],
         timeout=timeout, verify_tls=verify_tls, ca_cert=ca_cert,
+        client_cert=client_cert, client_key=client_key,
     )
 
 

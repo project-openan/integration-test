@@ -176,11 +176,13 @@ class ModelStubDriver:
     The center's chat model points at this loopback endpoint through
     ``LLM_CONFIG_FILE``; the expected Bearer secret is the test-side
     ``LLM_CHAT_API_KEY`` value so every call also proves the
-    ``api_key_env`` credential path.
+    ``api_key_env`` credential path. The retrieval-configuration cases
+    additionally pass ``--plan`` (the deterministic vector/rerank fixture
+    table) and drive failure injection through ``set_failures``.
     """
 
     def __init__(self, python: str, *, port: int, records_path: Path,
-                 log_path: Path, api_key: str = ""):
+                 log_path: Path, api_key: str = "", plan_path: Path | None = None):
         self.port = port
         self.base_url = f"http://127.0.0.1:{port}"
         command = [
@@ -191,6 +193,8 @@ class ModelStubDriver:
         ]
         if api_key:
             command += ["--api-key", api_key]
+        if plan_path is not None:
+            command += ["--plan", str(plan_path)]
         self.records_path = records_path
         self._process = _popen(command, log_path=log_path,
                                env=driver_env(None))
@@ -225,6 +229,19 @@ class ModelStubDriver:
 
     def counts(self) -> dict:
         return dict(self.records().get("counts") or {})
+
+    def set_failures(self, **flags) -> None:
+        """Toggle endpoint failure injection (``embed``/``rerank``/``chat``)."""
+        res = request("POST", f"{self.base_url}/__e2e/failures",
+                      json_body=flags, timeout=10)
+        if res.status != 200:
+            raise DriverError(f"set_failures -> HTTP {res.status}: {res.body[:200]}")
+
+    def reset_records(self) -> None:
+        """Drop every recorded call and counter (between-profile isolation)."""
+        res = request("POST", f"{self.base_url}/__e2e/reset", timeout=10)
+        if res.status != 200:
+            raise DriverError(f"reset -> HTTP {res.status}: {res.body[:200]}")
 
     def wait_for_calls(self, predicate, *, timeout: float = 30.0,
                        interval: float = 0.5) -> dict:
@@ -347,6 +364,77 @@ class TechnicalPilotDriver:
             except subprocess.TimeoutExpired:
                 self._process.kill()
                 problems.append("technical server had to be killed")
+        return problems
+
+    def _tail(self, limit: int = 1200) -> str:
+        try:
+            return self.log_path.read_text(encoding="utf-8", errors="replace")[-limit:]
+        except OSError:
+            return f"(log {self.log_path} unreadable)"
+
+
+class TlsProxyDriver:
+    """One running ``drivers/tls_proxy.py`` process (the trusted TLS boundary).
+
+    The ``feature-configuration-006`` TLS-PROXY profile terminates TLS here
+    (the disposable server certificate from ``drivers/gen_certs.py``) and
+    forwards to the plain-HTTP spawned center with the
+    ``X-Forwarded-For``/``X-Forwarded-Proto: https`` pair the center's
+    trusted-proxy policy resolves, so account logins come back with
+    ``Secure`` cookies and report ingestion counts as TLS-terminated.
+    """
+
+    def __init__(self, python: str, *, port: int, upstream: str,
+                 cert: str, key: str, key_password: str, log_path: Path):
+        self.port = port
+        self.base_url = f"https://127.0.0.1:{port}"
+        command = [
+            python,
+            str(DRIVERS_DIR / "tls_proxy.py"),
+            "--port", str(port),
+            "--upstream", upstream,
+            "--cert", cert,
+            "--key", key,
+            "--key-password", key_password,
+        ]
+        self._process = _popen(command, log_path=log_path, env=driver_env(None))
+        self.log_path = log_path
+
+    def wait_healthy(self, timeout: float = 20.0, interval: float = 0.5) -> None:
+        deadline = time.monotonic() + timeout
+        last = ""
+        while time.monotonic() < deadline:
+            if self._process.poll() is not None:
+                raise DriverError(
+                    f"tls proxy exited with code {self._process.returncode} "
+                    f"before becoming healthy; log: {self._tail()}")
+            try:
+                res = request("GET", f"{self.base_url}/__e2e/health", timeout=5)
+                last = f"HTTP {res.status}: {res.body[:200]}"
+                if res.status == 200 and (res.json or {}).get("ok") is True:
+                    return
+            except Exception as exc:  # noqa: BLE001 - poll until the deadline
+                last = str(exc)
+            time.sleep(interval)
+        raise DriverError(f"tls proxy not healthy after {timeout}s ({last})")
+
+    def shutdown(self, timeout: float = 15.0) -> list[str]:
+        problems = []
+        if self._process.poll() is not None:
+            return problems
+        try:
+            request("POST", f"{self.base_url}/__e2e/shutdown", timeout=10)
+        except Exception as exc:  # noqa: BLE001 - fall through to terminate
+            problems.append(f"shutdown call failed ({exc})")
+        try:
+            self._process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self._process.terminate()
+            try:
+                self._process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                self._process.kill()
+                problems.append("tls proxy had to be killed")
         return problems
 
     def _tail(self, limit: int = 1200) -> str:

@@ -1,0 +1,35 @@
+# Deterministic test model wiring for the batch-B retrieval-configuration
+# cases: the chat stub of fixtures/models-stub.yaml plus the embed and rerank
+# capabilities the vector pipelines need, all served by drivers/model_stub.py
+# (started with --plan by the pytest session on OC_VECTOR_STUB_PORT, default
+# 18994 -- a second stub process, separate from the batch-A session stub).
+#
+# Start the spawned center with:
+#   LLM_CONFIG_FILE=<this file>  LLM_CHAT_API_KEY=<the same secret as e2e/.env>
+# The request/response wire contracts come from the product's built-in
+# openai_compatible profiles (common/llm/config/model_sources.py): embed posts
+# {model, input} and reads data[0].embedding; rerank posts {model, query,
+# documents} and reads results; chat posts {model, messages} and reads
+# choices[0].message.content.
+models:
+  chat:
+    provider: openai_compatible
+    model: e2e-stub-chat
+    url: http://127.0.0.1:18994/v1/chat/completions
+    api_key_env: LLM_CHAT_API_KEY
+    timeout: 30
+    verify_ssl: false
+  embed:
+    provider: openai_compatible
+    model: e2e-stub-embed
+    url: http://127.0.0.1:18994/v1/embeddings
+    api_key_env: LLM_CHAT_API_KEY
+    timeout: 30
+    verify_ssl: false
+  rerank:
+    provider: openai_compatible
+    model: e2e-stub-rerank
+    url: http://127.0.0.1:18994/v1/rerank
+    api_key_env: LLM_CHAT_API_KEY
+    timeout: 30
+    verify_ssl: false

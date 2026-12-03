@@ -72,6 +72,11 @@ class OcConfig:
     execution_source_a: str
     execution_token_b: str
     execution_source_b: str
+    # ---- this round: batch B (disposable SQL, vector stub, TLS) ----
+    postgres_bin: str
+    vector_stub_port: int
+    mysql: dict | None
+    non_loopback_ip: str
 
 
 def _port(name: str, default: str) -> int:
@@ -80,6 +85,23 @@ def _port(name: str, default: str) -> int:
         return int(raw)
     except ValueError:
         raise OcConfigError(f"{name} must be a port number, got {raw!r}")
+
+
+def _mysql_config() -> dict | None:
+    host = _setting("OC_MYSQL_HOST")
+    if not host:
+        return None
+    try:
+        port = int(_setting("OC_MYSQL_PORT", "3306"))
+    except ValueError:
+        raise OcConfigError("OC_MYSQL_PORT must be a port number")
+    return {
+        "host": host,
+        "port": port,
+        "user": _setting("OC_MYSQL_USER", "root"),
+        "password": _setting("OC_MYSQL_PASSWORD"),
+        "database": _setting("OC_MYSQL_DATABASE", "e2e_mysql"),
+    }
 
 
 def oc_config() -> OcConfig:
@@ -129,4 +151,15 @@ def oc_config() -> OcConfig:
         execution_source_a=_setting("OPENAN_EXECUTION_SOURCE_A"),
         execution_token_b=_setting("OPENAN_EXECUTION_TOKEN_B"),
         execution_source_b=_setting("OPENAN_EXECUTION_SOURCE_B"),
+        # ---- batch B: disposable PostgreSQL bin dir (storage profiles) ----
+        postgres_bin=_setting("OC_POSTGRES_BIN"),
+        # Loopback port of the retrieval stub (embed/rerank/chat with --plan;
+        # must match fixtures/models-stub-vector.yaml; the spawned centers run
+        # LLM_CONFIG_FILE=<that file> and the same LLM_CHAT_API_KEY).
+        vector_stub_port=_port("OC_VECTOR_STUB_PORT", "18994"),
+        # A disposable MySQL server for the ST-MY / *-MY profiles; unset skips
+        # the MySQL profiles (OC_MYSQL_DATABASE must match ^[A-Za-z_][A-Za-z0-9_]{0,62}$).
+        mysql=_mysql_config(),
+        # A non-loopback address of this host (HTTPS_REQUIRED boundary check).
+        non_loopback_ip=_setting("OC_NON_LOOPBACK_IP"),
     )

@@ -19,10 +19,14 @@ class OcLoginError(RuntimeError):
 class OcClient:
     """Thin client for the orchestration-center internal API (Bearer session)."""
 
-    def __init__(self, base_url: str, *, verify_tls: bool = False, ca_cert: str | None = None):
+    def __init__(self, base_url: str, *, verify_tls: bool = False,
+                 ca_cert: str | None = None,
+                 client_cert: str | None = None, client_key: str | None = None):
         self.base_url = base_url.rstrip("/")
         self.verify_tls = verify_tls
         self.ca_cert = ca_cert
+        self.client_cert = client_cert
+        self.client_key = client_key
         self.token: str | None = None
 
     # ---- transport -------------------------------------------------------
@@ -36,6 +40,7 @@ class OcClient:
             method, self.base_url + path,
             json_body=json_body, headers=all_headers, timeout=timeout,
             verify_tls=self.verify_tls, ca_cert=self.ca_cert,
+            client_cert=self.client_cert, client_key=self.client_key,
         )
 
     # ---- auth ------------------------------------------------------------
@@ -500,3 +505,41 @@ class OcClient:
             body["tie_break"] = tie_break
         return self.request("POST", f"{API}/role-execution/execute", json_body=body,
                             timeout=budget_seconds)
+
+    # ---- dual-channel history + agent cards (batch B: api-channel 003-005) --
+
+    def external_list_executions(self, *, token: str | None = None) -> HttpResult:
+        """GET /api/v1/executions (merged observed + durable summaries)."""
+        return self._external_request("GET", "/api/v1/executions", token=token)
+
+    def external_get_execution(self, execution_id: str, *,
+                               token: str | None = None) -> HttpResult:
+        """GET /api/v1/executions/{id} (observed detail first)."""
+        return self._external_request("GET", f"/api/v1/executions/{execution_id}",
+                                      token=token)
+
+    def external_get_execution_events(self, execution_id: str, *,
+                                      after_cursor: int = 0, limit: int = 100,
+                                      view: str = "raw",
+                                      token: str | None = None) -> HttpResult:
+        """GET /api/v1/executions/{id}/events (the public event paging route)."""
+        query = f"after_cursor={after_cursor}&limit={limit}&view={view}"
+        return self._external_request(
+            "GET", f"/api/v1/executions/{execution_id}/events?{query}", token=token)
+
+    def external_logout(self, token: str) -> HttpResult:
+        """POST /api/v1/auth/logout (revokes exactly the explicit Bearer)."""
+        return self._external_request("POST", "/api/v1/auth/logout", token=token)
+
+    def list_agent_cards(self) -> HttpResult:
+        """GET /rest/v1/orchestrate/agent-cards (any authenticated session)."""
+        return self.request("GET", f"{API}/agent-cards")
+
+    def put_agent_card(self, organization: str, name: str, card: dict) -> HttpResult:
+        """PUT /rest/v1/orchestrate/agent-cards/{organization}/{name} (admin)."""
+        return self.request(
+            "PUT", f"{API}/agent-cards/{organization}/{name}", json_body=card)
+
+    def delete_agent_card(self, organization: str, name: str) -> HttpResult:
+        """DELETE /rest/v1/orchestrate/agent-cards/{organization}/{name} (admin)."""
+        return self.request("DELETE", f"{API}/agent-cards/{organization}/{name}")

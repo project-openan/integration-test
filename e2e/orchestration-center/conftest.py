@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+import json
 import logging
+import os
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -65,6 +70,20 @@ CASE_IDS = (
     "FIT-orchestration-center-api-channel-001",
     "FIT-orchestration-center-api-channel-002",
     "FIT-orchestration-center-role-execution-001",
+    # ---- this round: batch B (storage backends, configuration profiles) ----
+    "FIT-orchestration-center-storage-backend-001",
+    "FIT-orchestration-center-storage-backend-002",
+    "FIT-orchestration-center-storage-deployment-001",
+    "FIT-orchestration-center-storage-deployment-002",
+    "FIT-orchestration-center-feature-configuration-001",
+    "FIT-orchestration-center-feature-configuration-002",
+    "FIT-orchestration-center-feature-configuration-003",
+    "FIT-orchestration-center-feature-configuration-004",
+    "FIT-orchestration-center-feature-configuration-005",
+    "FIT-orchestration-center-feature-configuration-006",
+    "FIT-orchestration-center-api-channel-003",
+    "FIT-orchestration-center-api-channel-004",
+    "FIT-orchestration-center-api-channel-005",
 )
 
 MARKER_NAMES = [
@@ -380,6 +399,150 @@ def observation_dual_sources(oc_env):
     return (
         IngestCredential(oc_env.execution_token_a, oc_env.execution_source_a, "host-token-a"),
         IngestCredential(oc_env.execution_token_b, oc_env.execution_source_b, "host-token-b"),
+    )
+
+
+# ---- batch B: disposable storage, spawned centers, vector stub, TLS ----
+
+
+@pytest.fixture(scope="session")
+def center_runtime(driver_runtime, oc_env):
+    """The workspace launcher plus the shared admin credential for spawned
+    orchestration-center instances (every batch-B profile case spawns its own
+    center; nothing here touches the pre-started shared deployment).
+
+    ``OC_DRIVER_PYTHON`` doubles as the spawned-center interpreter and
+    ``OC_REPO_PATH`` as the checkout the workspaces copy their packages from.
+    """
+    from utils.center import CenterLauncher, access_password_hash
+
+    launcher = CenterLauncher(oc_env.driver_python, oc_env.oc_repo_path,
+                              LOG_DIR / "centers")
+    admin_password = "e2e-BatchB-Admin-2026!"
+    runtime = SimpleNamespace(
+        launcher=launcher,
+        admin_password=admin_password,
+        # The v4 bcrypt hash the file-mode preflight requires (generated with
+        # the product's own hasher under the driver interpreter).
+        access_password_hash=access_password_hash(
+            oc_env.driver_python, Path(oc_env.oc_repo_path), admin_password),
+        vector_config=str(HERE / "fixtures" / "models-stub-vector.yaml"),
+        registry_url=oc_env.registry_base_url,
+        registry_token=oc_env.registry_token,
+    )
+    yield runtime
+    problems = CenterLauncher.sweep_live()
+    if problems:
+        _dirty_cleanups.extend(f"center: {item}" for item in problems)
+        log.error("spawned centers left dirty at session end: %s", problems)
+
+
+@pytest.fixture(scope="session")
+def pg_cluster(oc_env):
+    """One disposable PostgreSQL cluster per session; every case gets its own
+    database inside it. Skips when no local installation is configured."""
+    from utils.postgres import PostgresCluster, postgres_bin_dir
+
+    bin_dir = postgres_bin_dir()
+    if bin_dir is None:
+        pytest.skip("OC_POSTGRES_BIN is not set and no psql is on PATH "
+                    "(the PostgreSQL storage profiles need a local installation)")
+    root = LOG_DIR / f"pg-cluster-{unique_suffix()}"
+    cluster = PostgresCluster(bin_dir, root / "data", root / "postgres.log")
+    try:
+        cluster.init_and_start()
+    except Exception as exc:  # noqa: BLE001 - a dead cluster fails the session setup
+        pytest.fail(f"disposable postgresql cluster did not start: {exc}")
+    log.info("disposable postgres cluster on port %d", cluster.port)
+    yield cluster
+    problems = cluster.stop()
+    if problems:
+        _dirty_cleanups.extend(f"pg_cluster: {item}" for item in problems)
+        log.error("pg cluster stop problems: %s", problems)
+
+
+@pytest.fixture(scope="session")
+def mysql_profile(oc_env):
+    """A disposable MySQL server provided through ``OC_MYSQL_*``; None skips
+    the MySQL profiles (this host has no local server)."""
+    return oc_env.mysql
+
+
+@pytest.fixture(scope="session")
+def vector_stub(oc_env):
+    """The retrieval stub for spawned centers (embed + rerank + chat on
+    ``OC_VECTOR_STUB_PORT``, plan-loaded), separate from the batch-A stub."""
+    import utils.retrieval_plan as retrieval_plan
+    from utils.drivers import ModelStubDriver
+
+    if not oc_env.llm_chat_api_key:
+        pytest.skip("LLM_CHAT_API_KEY is not set (the retrieval-configuration "
+                    "cases wire spawned centers to the vector stub through "
+                    "fixtures/models-stub-vector.yaml)")
+    evidence = LOG_DIR / f"vector-stub-{unique_suffix()}"
+    evidence.mkdir(parents=True, exist_ok=True)
+    plan_path = evidence / "plan.json"
+    plan_path.write_text(json.dumps(retrieval_plan.stub_plan(), indent=1),
+                         encoding="utf-8")
+    stub = ModelStubDriver(
+        sys.executable,
+        port=oc_env.vector_stub_port,
+        records_path=evidence / "records.json",
+        log_path=evidence / "stub.log",
+        api_key=oc_env.llm_chat_api_key,
+        plan_path=plan_path,
+    )
+    try:
+        stub.wait_healthy()
+    except Exception as exc:  # noqa: BLE001 - a dead stub fails the setup
+        stub.shutdown()
+        pytest.fail(f"vector stub did not become healthy: {exc}")
+    log.info("vector stub ready on port %d", oc_env.vector_stub_port)
+    yield stub
+    problems = stub.shutdown()
+    if problems:
+        _dirty_cleanups.extend(f"vector_stub: {item}" for item in problems)
+        log.error("vector stub shutdown problems: %s", problems)
+
+
+@pytest.fixture(scope="session")
+def tls_certs(driver_runtime, oc_env):
+    """The disposable TLS material for the transport-auth profiles (test CA,
+    server certificate, valid and out-of-CA client pairs)."""
+    from utils.drivers import CREATE_NO_WINDOW
+
+    cert_dir = LOG_DIR / "tls-certs"
+    expected = ("trust.cer", "server.cer", "server_key.pem", "cert_pwd",
+                "client_valid.cer", "client_valid_key.pem", "foreign_ca.cer",
+                "client_foreign.cer", "client_foreign_key.pem")
+    if not all((cert_dir / name).is_file() for name in expected):
+        if cert_dir.exists():
+            shutil.rmtree(cert_dir)
+        ips = ["127.0.0.1"]
+        if oc_env.non_loopback_ip:
+            ips.append(oc_env.non_loopback_ip)
+        command = [oc_env.driver_python,
+                   str(HERE / "drivers" / "gen_certs.py"),
+                   "--out-dir", str(cert_dir)]
+        for ip in ips:
+            command += ["--ip", ip]
+        proc = subprocess.run(command, capture_output=True, text=True,
+                              encoding="utf-8", errors="replace",
+                              timeout=120, creationflags=CREATE_NO_WINDOW)
+        missing = [name for name in expected if not (cert_dir / name).is_file()]
+        if proc.returncode != 0 or missing:
+            pytest.fail(f"TLS certificate generation failed: {proc.stderr[-300:]} "
+                        f"missing={missing}")
+    return SimpleNamespace(
+        directory=cert_dir,
+        ca=str(cert_dir / "trust.cer"),
+        server_cert=str(cert_dir / "server.cer"),
+        server_key=str(cert_dir / "server_key.pem"),
+        server_key_password=str(cert_dir / "cert_pwd"),
+        client_cert=str(cert_dir / "client_valid.cer"),
+        client_key=str(cert_dir / "client_valid_key.pem"),
+        foreign_client_cert=str(cert_dir / "client_foreign.cer"),
+        foreign_client_key=str(cert_dir / "client_foreign_key.pem"),
     )
 
 

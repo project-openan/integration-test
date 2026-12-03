@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import ssl
 import subprocess
+import urllib.error
+import urllib.request
 
 
 class HttpError(RuntimeError):
@@ -57,20 +61,43 @@ def request(
     timeout: int = 60,
     verify_tls: bool = False,
     ca_cert: str | None = None,
+    client_cert: str | None = None,
+    client_key: str | None = None,
 ) -> HttpResult:
     """Run one HTTP call through curl and return the parsed response.
 
     Mirrors the repo-wide ``curl_request`` convention (``curl -k`` for the
     self-signed test deployments); ``verify_tls=True`` switches verification
     on, optionally against ``ca_cert``. JSON request bodies travel on stdin so
-    large payloads never hit the command-line length limit.
+    large payloads never hit the command-line length limit. ``client_cert``/
+    ``client_key`` add the TLS client certificate pair the mTLS profiles need.
+
+    On a Windows host the mTLS calls run on the Python ssl stack instead of
+    curl: the schannel backend can neither import a PEM certificate pair nor
+    complete a handshake that signs with a client certificate (it fails with
+    SEC_E_INTERNAL_ERROR over TLS 1.3 and SEC_E_ALGORITHM_MISMATCH over
+    TLS 1.2), while the stdlib handles the same material fine.
     """
+    if client_cert and os.name == "nt":
+        return _python_request(
+            method, url, json_body=json_body, headers=headers,
+            timeout=timeout, verify_tls=verify_tls, ca_cert=ca_cert,
+            client_cert=client_cert, client_key=client_key)
     cmd = ["curl", "-s", "-S", "-i", "-w", "\n%{http_code}",
            "--max-time", str(timeout), "-X", method]
+    if os.name == "nt":
+        # The Windows curl is a schannel build that fails every self-signed
+        # verification with CERT_TRUST_REVOCATION_STATUS_UNKNOWN because the
+        # test CAs publish no revocation information at all.
+        cmd.append("--ssl-no-revoke")
     if not verify_tls:
         cmd.append("-k")
     elif ca_cert:
         cmd += ["--cacert", ca_cert]
+    if client_cert:
+        cmd += ["--cert", client_cert]
+    if client_key:
+        cmd += ["--key", client_key]
     for header in headers or []:
         cmd += ["-H", header]
     stdin = None
@@ -100,6 +127,9 @@ def request_multipart(
     """
     cmd = ["curl", "-s", "-S", "-i", "-w", "\n%{http_code}",
            "--max-time", str(timeout), "-X", method]
+    if os.name == "nt":
+        # See request(): schannel revocation checks reject the test CAs.
+        cmd.append("--ssl-no-revoke")
     if not verify_tls:
         cmd.append("-k")
     elif ca_cert:
@@ -112,6 +142,73 @@ def request_multipart(
         cmd += ["-F", f"{name}=@{path};type={content_type}"]
     cmd.append(url)
     return _run_curl(cmd, None, method, url, timeout)
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Mirror curl: hand 3xx answers back to the caller instead of following."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _python_request(method: str, url: str, *, json_body=None,
+                    headers: list[str] | None = None, timeout: int = 60,
+                    verify_tls: bool = False, ca_cert: str | None = None,
+                    client_cert: str | None = None,
+                    client_key: str | None = None) -> HttpResult:
+    """One HTTPS call on the stdlib ssl stack (the Windows mTLS transport).
+
+    Same contract as the curl path: no redirects, no proxy, transport
+    failures raise :class:`HttpError`, and every answer (including 3xx/4xx)
+    becomes one :class:`HttpResult`.
+    """
+    if verify_tls:
+        context = ssl.create_default_context(cafile=ca_cert)
+    else:
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    if client_cert:
+        context.load_cert_chain(client_cert, client_key)
+    # Loopback-only traffic: never route through an environment or system
+    # proxy the host may have configured for other work.
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler({}),
+        _NoRedirect,
+        urllib.request.HTTPSHandler(context=context),
+    )
+    data = None
+    if json_body is not None:
+        data = json.dumps(json_body, ensure_ascii=False).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method=method.upper())
+    if json_body is not None:
+        request.add_header("Content-Type", "application/json")
+    for header in headers or []:
+        name, _, value = header.partition(":")
+        if value:
+            request.add_header(name.strip(), value.strip())
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return _python_result(response.status, response.headers,
+                                  response.read())
+    except urllib.error.HTTPError as exc:
+        with exc:
+            return _python_result(exc.code, exc.headers, exc.read())
+    except (urllib.error.URLError, ssl.SSLError, OSError) as exc:
+        detail = getattr(exc, "reason", None) or exc
+        raise HttpError(f"{method} {url} failed: {type(exc).__name__}: "
+                        f"{detail}") from exc
+
+
+def _python_result(status: int, headers_obj, body_bytes: bytes) -> HttpResult:
+    headers: dict[str, str] = {}
+    set_cookies: list[str] = []
+    for name, value in headers_obj.items():
+        headers.setdefault(name, value)
+        if name.lower() == "set-cookie":
+            set_cookies.append(value)
+    body = body_bytes.decode("utf-8", errors="replace") if body_bytes else ""
+    return HttpResult(status, body, set_cookies, headers)
 
 
 def _run_curl(cmd: list[str], stdin: str | None, method: str, url: str,
