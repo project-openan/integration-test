@@ -1,0 +1,12 @@
+# Test-package lint configuration.
+# B009 is suppressed because pytest marker names contain hyphens
+# (e.g. "with-workload-cluster", "FIT-workflow-engine-sdk-*"), which cannot be
+# written as plain attribute access on pytest.mark.
+# S110/BLE001 are suppressed for best-effort teardown paths (CleanupPlan steps,
+# proxy abort, transport close) where failing loud would mask the real result.
+[lint]
+ignore = [
+    "B009",
+    "BLE001",
+    "S110",
+]
