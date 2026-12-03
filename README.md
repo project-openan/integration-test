@@ -17,7 +17,8 @@ integration-test/
 │   │   │   └── test_<scenario>.py
 │   │   └── utils/  static/
 │   └── .env.template                 # Environment variable contract template (only the template is kept in the repo; committing .env is prohibited)
-├── e2e-frontend/                     # Frontend UI automation (Playwright, optional)
+├── e2e-frontend/                     # Frontend UI automation (Playwright)
+│   └── openan-portal/                # openan-portal FIT suite (26-winter; Playwright + TypeScript)
 ├── docs/
 │   ├── templates/                    # Test plan / case table / test report templates
 │   ├── plans/<version>/              # Test plan archive
@@ -45,6 +46,17 @@ integration-test/
 ```bash
 cp e2e/.env.template e2e/.env   # Fill in real environment values
 cd e2e && pytest <feature>/ -m "not slow"
+```
+
+Frontend (Playwright) suites — see `e2e-frontend/openan-portal/README.md` for the full
+environment-variable contract (`PORTAL_URL`, `PORTAL_ADMIN_USER/PASSWORD`, `REGISTRY_API_URL`, ...):
+
+```bash
+cp e2e/.env.template e2e/.env   # Fill in real environment values and load them
+cd e2e-frontend/openan-portal
+npm install && npx playwright install chromium
+npm run test:smoke              # 6-case PR gate
+npm run test:full               # 22-case Daily layer
 ```
 
 CI trigger strategy: PR runs `smoke` for affected feature directories; Daily runs the full `full` set + SIT smoke; RC triggers full FIT+SIT and starts the long-duration stability test; pre-release reruns all P0/P1 and SIT on the RC.

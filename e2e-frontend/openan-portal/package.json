@@ -1,0 +1,18 @@
+{
+  "name": "@openan/integration-test-openan-portal",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Playwright FIT suite for the openan-portal unified portal (26-winter; case table: docs/plans/26-winter/testcases-openan-portal.csv)",
+  "scripts": {
+    "test": "playwright test",
+    "test:smoke": "playwright test --grep @smoke",
+    "test:full": "playwright test --grep @full",
+    "typecheck": "tsc --noEmit",
+    "show-report": "playwright show-report"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.2"
+  }
+}
