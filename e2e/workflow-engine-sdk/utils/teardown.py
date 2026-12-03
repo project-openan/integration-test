@@ -14,9 +14,8 @@ def delete_path(path: Path) -> None:
 
 
 def close_sync(closable) -> None:
+    """Close a transport/reporter synchronously; failures propagate into the
+    CleanupPlan's dirty report instead of masking resource leaks."""
     if closable is None:
         return
-    try:
-        asyncio.run(closable.close())
-    except Exception:
-        pass
+    asyncio.run(closable.close())
