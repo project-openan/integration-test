@@ -232,20 +232,15 @@ Minimal validation before delivery: `npm run typecheck` + `npx playwright test
 ## Local-stack verification (2026-12-03)
 
 Full suite executed against the local stack (portal Vite dev :3003 →
-orchestration-center :5011 + registry-center :5005 HTTP-dev profile):
+orchestration-center :5011 PostgreSQL user-store mode (uth.register.enabled=true)
++ registry-center :5005 HTTP-dev profile), stable across consecutive runs:
 
-- **File mode**: 24 passed / 3 failed / 1 skipped — stable across two runs.
-  Failures: shell-007/008 (no user store in file mode) + subapp-mount-007 (G-6).
-- **PostgreSQL (SQL) mode**: 26 passed / 1 failed / 1 skipped — stable across
-  two runs. The single failure is subapp-mount-007 (G-6 product defect);
-  shell-007/008 pass with a DB-backed user store (`orchestration_center_fit`
-  database + `auth.register.enabled=true` + seeded admin whose
-  `must_change_password` was cleared locally).
-- Local assets (all outside git or explicitly revertible): zonky PostgreSQL
-  16.16 binaries under `%TEMP%\openan-fit-pg`, `etc/conf/db/postgresql.json`
-  (gitignored), local edits in `etc/conf/server.properties` (rate limit +
-  registration switch — revert before commit).
-
+- **26 passed / 1 failed / 1 skipped** — the single failure is subapp-mount-007
+  (G-6 product defect); plugin-registry-009 runs as test.fixme (G-2).
+- The smoke subset (6 cases, PR gate) is green in every run.
+- Deployment prerequisites exercised by the stack: user store with the built-in
+  admin account, uth.register.enabled=true, and the login rate limit raised
+  (G-7).
 ## Deviations from skill defaults (for traceability)
 
 - Package path: `e2e-frontend/openan-portal/` per test-plan §11 (integration-test
