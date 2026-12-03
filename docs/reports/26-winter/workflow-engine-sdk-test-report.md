@@ -92,16 +92,15 @@ Runtime: full suite ≈ 112 s (gateway cases drive real A2A-T HTTP dispatch agai
 
 | Severity | New | Closed | Remaining | Notes |
 |--------|------|--------|------|------|
-| P0–P3 (product) | **0** | — | 0 | No product defect found in the executed scope |
-| Test-harness fixes | 9 | 9 | 0 | Latent harness/fixture bugs exposed the first time the gateway cases actually ran (§Appendix A) |
+| P1 (product, orchestration-center) | 1 | — | 1 | A single leaked invalid AgentCard in the registry blocks every PSOP execute (`AgentCard supported_interfaces are required`) — filed as orchestration-center#234, self-healed in the harness meanwhile |
+| P2 (product, workflow-engine-sdk) | 1 | — | 1 | `ExecutionReporter.close()` does not join its worker threads; same-process reporters on one spool namespace are mutually exclusive (`SpoolInUseError`) — filed as workflow-engine-sdk-python#32 |
+| Test-harness fixes | 9 | 9 | 0 | Latent harness/fixture bugs exposed the first time the gateway cases actually ran (Appendix A) |
 
-### 3.2 CSV ↔ SDK Contract Divergences (handed to the plan owner, not defects)
+### 3.2 Findings handed to their owners (issue-tracked)
 
-1. **dag-execution-008**: `on_finish` snapshot also carries the cancelled task's terminal events (`task_status_changed`, `task_response` — executor `_report_cancelled`, "no task is ever left without an end"). The case asserts the CSV prefix/suffix; the row needs a v0.4 fix if exact equality was intended.
-2. **task-dispatch-001**: `result.history` entries carry no `skill` key (SDK `_task_history` projection); the case asserts skill via the recorded `TaskRequest.skill`.
-3. **dag-execution-004**: validator fragments include the step name (`step 'a' references unknown step 'z'`); the case asserts prefix + fragment containment.
-
----
+1. **CSV v0.4 revisions + 10 refreshed-table rows**: 3 CSV↔SDK contract divergences (dag-execution-008 snapshot terminal events, task-dispatch-001 history carries no `skill` key, dag-execution-004 fragments carry the step name) + the 10 new rows of the refreshed table are unautomated — filed as integration-test#45.
+2. **center card-map robustness**: orchestration-center#234 (see 3.1) — the harness self-heals by purging leaked invalid cards pre-flight.
+3. **reporter close semantics**: workflow-engine-sdk-python#32 (see 3.1) — the harness uses a per-case spool directory and a retried teardown.
 
 ## 4. Non-Functional Test Results
 
