@@ -184,21 +184,21 @@ Minimal validation before delivery: `npm run typecheck` + `npx playwright test
 
 ## Known limitations & registered gaps
 
-1. **G-1 nav-model drift**: CSV plugin-registry-002 expects "7 flat + 1 group",
+1. **G-1 nav-model drift** (tracked: [openan-portal#109](https://github.com/project-openan/openan-portal/issues/109)): CSV plugin-registry-002 expects "7 flat + 1 group",
    but the shipped `observation-center` manifest groups its two menu items under
    "Observation Center" → deployed shell renders 6 flat + 2 groups (8 entries).
    The suite asserts the served-manifest contract (runtime nav model) instead of
    the hard-coded split; file a defect against openan-portal artifacts/docs.
-2. **G-2 permissions not enforced** (plugin-registry-009): reserved manifest field,
+2. **G-2 permissions not enforced** (plugin-registry-009; tracked: [openan-portal#108](https://github.com/project-openan/openan-portal/issues/108)): reserved manifest field,
    shell pass-through today → `test.fixme` with the gap issue reference; encode
    the required behaviour for when enforcement lands.
-3. **G-3 `/auth/plugins` missing** in orchestration-center (plan §10): codified by
+3. **G-3 `/auth/plugins` missing** in orchestration-center (tracked: [orchestration-center#236](https://github.com/project-openan/orchestration-center/issues/236); plan §10): codified by
    plugin-registry-006 (asserts 404 capture + localStorage degradation).
 4. **G-4 SkillHub mount**: `/skillhub-app/` has no nginx location (SPA fallback);
    plugin-registry-003 asserts iframe/postMessage contract only.
 5. **G-5 agent name renders as heading only in card view** (deviation note 2);
    suite uses exact-text assertions.
-6. **G-6 registry sub-app load-failure toast never renders** (subapp-mount-007):
+6. **G-6 registry sub-app load-failure toast never renders** (subapp-mount-007; tracked: [registry-center#107](https://github.com/project-openan/registry-center/issues/107)):
    when the manage API fails inside the portal, the registry sub-app shows no
    toast. Verified with BOTH the committed artifact AND a fresh
    `npm run build:plugin` from current source: the bundle contains the
@@ -209,7 +209,7 @@ Minimal validation before delivery: `npm run typecheck` + `npx playwright test
    inside the UMD bundle is the prime suspect). The CSV assertion is the
    release contract; the case legitimately fails until registry-center fixes
    the render path.
-7. **G-7 login rate limit**: orchestration-center throttles `/auth/login` to
+7. **G-7 login rate limit** (tracked: [orchestration-center#235](https://github.com/project-openan/orchestration-center/issues/235)): orchestration-center throttles `/auth/login` to
    **5/min/IP** (`flowcontrol.ratelimit.login`, server.properties). A 28-case
    suite exceeds it quickly → cascading 429 login failures. Test environments
    must raise the limit (local stack: 1000 set in the uncommitted local

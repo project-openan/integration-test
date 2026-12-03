@@ -18,7 +18,8 @@ import {
 /**
  * Source CSV: docs/plans/26-winter/testcases-openan-portal.csv
  * Covered cases (10): FIT-openan-portal-plugin-registry-001 .. -010
- * (009 is a documented product gap and runs as test.fixme —see README G-2.)
+ * (009 is a documented product gap and runs as test.fixme —see README G-2,
+ * tracked as openan-portal#108)
  */
 
 const COMPONENTS_RC_OC = 'registry-center;orchestration-center';
@@ -455,6 +456,7 @@ test.describe('Plugin registry —manifest permissions (product gap)', {
   // enforce them today. The case encodes the required behaviour and stays
   // skipped until enforcement lands (test-plan 搂10, plugin-registry-009 note;
   // README gap G-2). Un-skip when openan-portal implements enforcement.
+  // Tracking: https://github.com/project-openan/openan-portal/issues/108
   test.fixme('FIT-openan-portal-plugin-registry-009: check manifest permission declarations on menu and route access @full', async ({ page }) => {
     await seedEnglish(page);
 
