@@ -26,14 +26,18 @@ export const ENABLED_BUNDLE_IDS = [
 /**
  * Source plugins enabled by plugins/plugin-overrides.json. They compile into
  * the main bundle (no /plugins/<id>/ manifest), so their menu entries enter
- * the nav model as pinned definitions from plugins/<id>/plugin.manifest.js.
+ * the nav model as pinned definitions from plugins/<id>/plugin.manifest.js
+ * (execution-center 0.2.4: two menu entries in group "Execution Center").
  * labelKey carries the resolved label (no ':' → passes the rewrite unchanged).
  */
 export const SOURCE_PLUGIN_MENUS: Array<Pick<PluginManifest, 'id' | 'name' | 'menu'>> = [
   {
     id: 'execution-center',
     name: 'Execution Center',
-    menu: [{ id: 'execution', labelKey: 'Execution Center', order: 3, route: '/execution' }],
+    menu: [
+      { id: 'execution', labelKey: 'Workflow Execution', order: 3, route: '/execution', group: 'Execution Center' },
+      { id: 'execution-stats', labelKey: 'Execution Statistics', order: 4, route: '/execution-stats', group: 'Execution Center' },
+    ],
   },
   {
     id: 'skill-center',
