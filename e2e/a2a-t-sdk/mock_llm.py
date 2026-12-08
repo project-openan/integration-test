@@ -6,9 +6,7 @@ steps apart and returns a canned result for each. Tests only assert the
 interface flow (structure, error codes, non-empty fields), never model text.
 
 Every call is recorded with its resolved ``call_type`` and the canned ``result``
-returned to the caller step, so the pytest recorder can export the per-step
-intermediate data (slots, scenario_code, semantic verdict, params) into the
-review CSV.
+returned to the caller step (kept in ``self.calls``) for diagnostics.
 """
 
 from __future__ import annotations

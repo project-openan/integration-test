@@ -1,10 +1,7 @@
 from __future__ import annotations
 
-import csv
 import json
-import re
 import sys
-from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -105,52 +102,14 @@ def case_params(data_file: str) -> list:
 
 
 # ---------------------------------------------------------------------------
-# 过程数据记录（recorder）
+# fixtures
 # ---------------------------------------------------------------------------
-
-
-class CaseRecorder:
-    """Collect one workflow case's API steps, intermediate data and assertions."""
-
-    def __init__(self) -> None:
-        self.case_desc: str = ""
-        self.case_category: str = ""
-        self.steps: list[dict[str, object]] = []
-        self.assertions: list[dict[str, object]] = []
-
-    def set_case(self, desc: str, category: str) -> None:
-        self.case_desc = desc
-        self.case_category = category
-
-    def add_step(self, step_no: int, api: str, inputs: dict, output: dict) -> None:
-        self.steps.append({"step": step_no, "api": api, "inputs": inputs, "output": output})
-
-    def record_assert(self, desc: str, passed: bool) -> bool:
-        self.assertions.append({"desc": desc, "passed": bool(passed)})
-        return passed
-
-    def as_dict(self) -> dict[str, object]:
-        return {
-            "case_desc": self.case_desc,
-            "case_category": self.case_category,
-            "steps": self.steps,
-            "assertions": self.assertions,
-        }
-
-
-@pytest.fixture
-def recorder(request) -> CaseRecorder:
-    rec = CaseRecorder()
-    request.node._a2at_recorder = rec
-    return rec
 
 
 @pytest.fixture
 def mock_llm(request) -> MockLLMClient:
     """Canned LLM client; a workflow case may select its slot_result via the mock preset."""
-    mock = MockLLMClient()
-    request.node._a2at_mock_llm = mock
-    return mock
+    return MockLLMClient()
 
 
 @pytest.fixture
@@ -238,36 +197,57 @@ def _error_code_of(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+def _json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, default=str)
+
+
 def _assert_step(
-    recorder: CaseRecorder,
+    case_id: str,
+    api: str,
     idx: int,
     expected: dict,
     failed: bool,
     result: object,
     output: dict,
 ) -> None:
+    failures: list[str] = []
+
+    def check(desc: str, passed: bool) -> None:
+        if not passed:
+            failures.append(desc)
+
     if expected["result"] == "error":
         code = output.get("error_code")
-        recorder.record_assert(f"step{idx} 抛出 {expected['error_code']}", failed and code == expected["error_code"])
-        return
-    if failed:
-        recorder.record_assert(f"step{idx} 不应抛异常（实际 {output.get('error_code')}）", False)
-        return
-    if "template_uri" in expected:
-        recorder.record_assert(
-            f"step{idx} template_uri == {expected['template_uri']}",
-            getattr(result, "template_uri", None) == expected["template_uri"],
+        check(f"step{idx} 抛出 {expected['error_code']}", failed and code == expected["error_code"])
+    elif failed:
+        check(f"step{idx} 不应抛异常（实际 {output.get('error_code')}）", False)
+    else:
+        if "template_uri" in expected:
+            check(
+                f"template_uri == {expected['template_uri']}",
+                getattr(result, "template_uri", None) == expected["template_uri"],
+            )
+        for heading in expected.get("headings", []):
+            prompt_text = getattr(result, "prompt_text", None) or ""
+            check(f"prompt_text 含 '{heading}'", heading in prompt_text)
+        if expected.get("check_extension_uri"):
+            check("extension_uri 非空", bool(getattr(result, "extension_uri", None)))
+        if expected.get("check_success"):
+            check("success is True", getattr(result, "success", None) is True)
+        for key, value in expected.get("data", {}).items():
+            data = getattr(result, "data", None) or {}
+            check(f"data['{key}'] == {value}", data.get(key) == value)
+
+    if failures:
+        raise AssertionError(
+            f"用例断言失败\n"
+            f"  case_id = {case_id}\n"
+            f"  接口    = {api}\n"
+            f"  步骤    = step{idx}\n"
+            f"  期望值  = {_json(expected)}\n"
+            f"  实际值  = {_json(output)}\n"
+            f"  失败断言 = {'; '.join(failures)}"
         )
-    for heading in expected.get("headings", []):
-        prompt_text = getattr(result, "prompt_text", None) or ""
-        recorder.record_assert(f"step{idx} prompt_text 含 '{heading}'", heading in prompt_text)
-    if expected.get("check_extension_uri"):
-        recorder.record_assert(f"step{idx} extension_uri 非空", bool(getattr(result, "extension_uri", None)))
-    if expected.get("check_success"):
-        recorder.record_assert(f"step{idx} success is True", getattr(result, "success", None) is True)
-    for key, value in expected.get("data", {}).items():
-        data = getattr(result, "data", None) or {}
-        recorder.record_assert(f"step{idx} data['{key}'] == {value}", data.get(key) == value)
 
 
 def run_workflow_case(
@@ -275,14 +255,14 @@ def run_workflow_case(
     client: A2ATClient,
     server: A2ATServer,
     mock_llm: MockLLMClient,
-    recorder: CaseRecorder,
 ) -> None:
     """Execute one input case's multi-step API flow (aligned with a2a-t-corpus run_case)."""
-    recorder.set_case(case.get("caseDesc", ""), case.get("caseCategory", ""))
+    case_id = case["id"]
     _apply_mock_preset(mock_llm, case.get("mock"))
     step_results: list[object] = []
     for idx, step in enumerate(case["input"], start=1):
-        target_name, method_name = _APIS[step["api"]]
+        api = step["api"]
+        target_name, method_name = _APIS[api]
         target = client if target_name == "client" else server
         method = getattr(target, method_name)
         args = _resolve_args(step["args"], step_results)
@@ -295,149 +275,4 @@ def run_workflow_case(
             failed = True
             output = {"error_code": _error_code_of(exc)}
         step_results.append(result)
-        recorder.add_step(idx, step["api"], args, output)
-        _assert_step(recorder, idx, case["expected"][idx - 1], failed, result, output)
-
-
-# ---------------------------------------------------------------------------
-# 测试过程数据记录：session 结束时写入 review_<时间戳>.csv
-# ---------------------------------------------------------------------------
-
-EVIDENCE_DIR = HERE.parent / "evidence" / "a2a-t-sdk"
-CSV_FIELDS = [
-    "case_id",
-    "case_name",
-    "case_desc",
-    "case_category",
-    "result",
-    "duration_ms",
-    "steps",
-    "assertions",
-    "llm_call_count",
-    "llm_calls",
-    "step_trace",
-]
-
-_INPUT_SECTION_RE = re.compile(r"\[input\]\n(.*?)(?=\n\n\[|\Z)", re.DOTALL)
-_MAX_INLINE_LEN = 500
-
-
-def _case_id_of(item) -> str:
-    for marker in item.iter_markers():
-        if marker.name in CASE_IDS:
-            return marker.name
-    return ""
-
-
-def _json_dump(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str)
-
-
-def _llm_call_types(mock_llm: MockLLMClient | None) -> list[str]:
-    if mock_llm is None:
-        return []
-    return [call["call_type"] for call in mock_llm.calls]
-
-
-def _extract_input_section(user_content: str) -> str:
-    if not isinstance(user_content, str):
-        return ""
-    match = _INPUT_SECTION_RE.search(user_content)
-    value = match.group(1).strip() if match else user_content.strip()
-    if len(value) > _MAX_INLINE_LEN:
-        return value[:_MAX_INLINE_LEN] + "…"
-    return value
-
-
-def _step_trace(mock_llm: MockLLMClient | None) -> list[dict[str, object]]:
-    if mock_llm is None:
-        return []
-    steps: list[dict[str, object]] = []
-    for index, call in enumerate(mock_llm.calls, start=1):
-        user_content = ""
-        for message in call.get("messages", []):
-            if message.get("role") == "user":
-                user_content = message.get("content", "")
-                break
-        steps.append(
-            {
-                "step": index,
-                "type": call["call_type"],
-                "input": _extract_input_section(user_content),
-                "schema_required": call["json_schema"].get("required", []),
-                "result": call["result"],
-            }
-        )
-    return steps
-
-
-def _record_rows(session) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = []
-    for item in session.items:
-        rep_call = getattr(item, "rep_call", None)
-        if rep_call is None:
-            continue
-        mock_llm = getattr(item, "_a2at_mock_llm", None)
-        recorder: CaseRecorder | None = getattr(item, "_a2at_recorder", None)
-        if rep_call.passed:
-            result = "success"
-        elif rep_call.failed:
-            result = "failure"
-        else:
-            result = "skipped"
-        rec = recorder.as_dict() if recorder is not None else {}
-        rows.append(
-            {
-                "case_id": _case_id_of(item),
-                "case_name": item.name,
-                "case_desc": rec.get("case_desc", ""),
-                "case_category": rec.get("case_category", ""),
-                "result": result,
-                "duration_ms": int(rep_call.duration * 1000),
-                "steps": rec.get("steps", []),
-                "assertions": rec.get("assertions", []),
-                "llm_call_count": len(mock_llm.calls) if mock_llm else 0,
-                "llm_calls": ";".join(_llm_call_types(mock_llm)),
-                "step_trace": _step_trace(mock_llm),
-            }
-        )
-    return rows
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(item, call):
-    outcome = yield
-    report = outcome.get_result()
-    setattr(item, f"rep_{report.when}", report)
-
-
-def pytest_sessionfinish(session, exitstatus):
-    rows = _record_rows(session)
-    if not rows:
-        return
-    EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-    # 1. 过程缓存 CSV（JSON 列宽表，保留旧格式）
-    csv_out = EVIDENCE_DIR / f"review_{ts}.csv"
-    with open(csv_out, "w", encoding="utf-8-sig", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
-        writer.writeheader()
-        for row in rows:
-            csv_row = dict(row)
-            for key in ("steps", "assertions", "step_trace"):
-                csv_row[key] = _json_dump(row[key])
-            writer.writerow(csv_row)
-    print(f"\n[a2a-t-sdk recorder] 测试过程数据已写入: {csv_out}")
-
-    # 2. 测试报告 XLSX（两个页签：测试流程 + 中间数据对比）
-    try:
-        import generate_report
-
-        cases = generate_report.load_cases()
-        wb = generate_report.build_report(rows, cases)
-        xlsx_out = EVIDENCE_DIR / f"review_{ts}.xlsx"
-        wb.save(xlsx_out)
-        print(f"[a2a-t-sdk recorder] 测试报告已写入: {xlsx_out}")
-    except Exception as exc:  # noqa: BLE001 - 报告生成失败不得影响测试结果
-        print(f"[a2a-t-sdk recorder] 生成 xlsx 报告失败（不影响测试结果）: {exc}")
+        _assert_step(case_id, api, idx, case["expected"][idx - 1], failed, result, output)

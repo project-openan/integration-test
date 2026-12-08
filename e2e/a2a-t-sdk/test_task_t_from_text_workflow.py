@@ -9,5 +9,5 @@ pytestmark = [
 
 
 @pytest.mark.parametrize("case", case_params("input_case_from_text.json"))
-def test_task_t_from_text_workflow(case, client, server, mock_llm, recorder):
-    run_workflow_case(case, client, server, mock_llm, recorder)
+def test_task_t_from_text_workflow(case, client, server, mock_llm):
+    run_workflow_case(case, client, server, mock_llm)

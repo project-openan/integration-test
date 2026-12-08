@@ -9,5 +9,5 @@ pytestmark = [
 
 
 @pytest.mark.parametrize("case", case_params("input_case_scenario.json"))
-def test_scenario_recognition_succeeds(case, client, server, mock_llm, recorder):
-    run_workflow_case(case, client, server, mock_llm, recorder)
+def test_scenario_recognition_succeeds(case, client, server, mock_llm):
+    run_workflow_case(case, client, server, mock_llm)
