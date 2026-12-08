@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 _HERE = Path(__file__).resolve().parent
-_RESOURCES_DIR = _HERE / "resources" / "ran-energy-saving-create"
+_RESOURCES_DIR = _HERE / "resources"
 _OUTPUT_CSV = _HERE.parent.parent / "docs" / "plans" / "26-winter" / "a2a-t-sdk-testcases.csv"
 
 _FIELDS = [
@@ -98,20 +98,23 @@ def _format_expected(expected: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _discover() -> list[tuple[str, list[dict]]]:
-    entries: list[tuple[str, list[dict]]] = []
-    for data_file in sorted(_RESOURCES_DIR.glob("input_case_*.json")):
-        cases = json.loads(data_file.read_text(encoding="utf-8"))
-        entries.append((data_file.name, cases))
+def _discover() -> list[tuple[str, str, list[dict]]]:
+    entries: list[tuple[str, str, list[dict]]] = []
+    for scenario_dir in sorted(_RESOURCES_DIR.iterdir()):
+        if not scenario_dir.is_dir():
+            continue
+        for data_file in sorted(scenario_dir.glob("input_case_*.json")):
+            cases = json.loads(data_file.read_text(encoding="utf-8"))
+            entries.append((scenario_dir.name, data_file.name, cases))
     return entries
 
 
 def build_rows() -> list[dict[str, str]]:
     rows: list[dict[str, str]] = []
-    for data_file, cases in _discover():
+    for scenario_dir, data_file, cases in _discover():
         test_file, test_func, tag = _TEST_TARGETS[data_file]
         for case in cases:
-            notes = f"Data-driven; input in resources/ran-energy-saving-create/{data_file}; flow={tag}; LLM mocked"
+            notes = f"Data-driven; input in resources/{scenario_dir}/{data_file}; flow={tag}; LLM mocked"
             rows.append(
                 {
                     **_FIXED,

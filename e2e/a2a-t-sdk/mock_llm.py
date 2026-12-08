@@ -6,9 +6,7 @@ steps apart and returns a canned result for each. Tests only assert the
 interface flow (structure, error codes, non-empty fields), never model text.
 
 Every call is recorded with its resolved ``call_type`` and the canned ``result``
-returned to the caller step, so the pytest recorder can export the per-step
-intermediate data (slots, scenario_code, semantic verdict, params) into the
-review CSV.
+returned to the caller step (kept in ``self.calls``) for diagnostics.
 """
 
 from __future__ import annotations
@@ -69,6 +67,56 @@ INVALID_SLOT_RESULT: dict[str, Any] = {
             "facts": {"slot_label": "Cell RAT", "actual": "3G"},
         },
     ],
+}
+
+#: Canned slot-extraction results for the other three Task-T scenarios
+#: (slot keys must match each scenario's slot schema exactly).
+
+#: private-line-complaint — required: task_object, task_context.
+PRIVATE_LINE_SLOT_RESULT: dict[str, Any] = {
+    "slots": {
+        "task_object": "Access port name: P180-SZ-PTN7900-23-TPA1EG24-17",
+        "task_context": "Complaint category: private line interruption. "
+        "OSS-side event sequence number: event-id-20260511-09013",
+    },
+    "slot_errors": [],
+}
+
+#: ipran-service-assurance — required: task_object, task_context.
+IPRAN_SLOT_RESULT: dict[str, Any] = {
+    "slots": {
+        "task_object": "Service identifier: s1-l3vnp; Service scenario: ToB; Priority: high; "
+        "Service type: L3VPN; UNI device name: NE1; UNI interface: Ge1/0/1; Customer name: Customer 1",
+        "task_context": "Incident serial number: 1673735459373056",
+    },
+    "slot_errors": [],
+}
+
+#: ran-intelligent-backup-battery-endurance — required: operation_type, task_description.
+BACKUP_BATTERY_SLOT_RESULT: dict[str, Any] = {
+    "slots": {
+        "operation_type": "Create",
+        "task_description": (
+            "Based on [Task Object](#task-object) and [Task Context](#task-context), perform "
+            "wireless intelligent backup power management to achieve the backup power target "
+            "defined in [Task Target](#task-target), and return the task processing result "
+            "according to the structure defined in [Expected Output](#expected-output)."
+        ),
+        "task_target": "4h",
+        "task_object": "Site A: 460-00-2136088-511",
+        "task_context": None,
+        "expected_output": None,
+    },
+    "slot_errors": [],
+}
+
+#: Name → canned slot result, referenced by the ``mock.slot_result`` field of input-case JSON.
+SLOT_RESULTS: dict[str, dict[str, Any]] = {
+    "DEFAULT_SLOT_RESULT": DEFAULT_SLOT_RESULT,
+    "INVALID_SLOT_RESULT": INVALID_SLOT_RESULT,
+    "PRIVATE_LINE_SLOT_RESULT": PRIVATE_LINE_SLOT_RESULT,
+    "IPRAN_SLOT_RESULT": IPRAN_SLOT_RESULT,
+    "BACKUP_BATTERY_SLOT_RESULT": BACKUP_BATTERY_SLOT_RESULT,
 }
 
 #: Canned semantic-validation result for the slot validator (check_task_prompt) — {"passed", "errors"}.
