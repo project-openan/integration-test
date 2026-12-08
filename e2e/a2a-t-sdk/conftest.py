@@ -23,7 +23,7 @@ from a2a_t.server.prompt_compliance.prompt_compliance_orchestrator_builder impor
     PromptComplianceOrchestratorBuilder,
 )
 
-from mock_llm import INVALID_SLOT_RESULT, MockLLMClient
+from mock_llm import MockLLMClient, SLOT_RESULTS
 
 # 会话级 LLM 配置：e2e/.env（mock 测试仍需 A2AT_LLM_* 占位值，因为构造时会校验）
 ENV_PATH = HERE.parent / ".env"
@@ -35,6 +35,9 @@ CASE_IDS = (
     "FIT-a2a-t-sdk-from-data-001",
     "FIT-a2a-t-sdk-scenario-001",
     "FIT-a2a-t-sdk-compliance-001",
+    "FIT-a2a-t-sdk-plc-001",
+    "FIT-a2a-t-sdk-ipran-001",
+    "FIT-a2a-t-sdk-backup-battery-001",
 )
 
 # markers 注册（strict-markers 必需）
@@ -60,7 +63,7 @@ def pytest_configure(config):
 # 测试数据（对齐 a2a-t-corpus：from_text / from_data 各一份输入，端到端串联）
 # ---------------------------------------------------------------------------
 
-RESOURCES_DIR = HERE / "resources" / "ran-energy-saving-create"
+RESOURCES_DIR = HERE / "resources"
 
 # api 名 → (目标对象, 方法名)
 _APIS: dict[str, tuple[str, str]] = {
@@ -73,9 +76,15 @@ _APIS: dict[str, tuple[str, str]] = {
 
 
 def load_cases(data_file: str) -> list[dict]:
-    """Load one input-case JSON file (aligned with a2a-t-corpus input_case structure)."""
-    with open(RESOURCES_DIR / data_file, encoding="utf-8") as handle:
-        return json.load(handle)
+    """Load every scenario directory's ``data_file``, merged in sorted directory order."""
+    cases: list[dict] = []
+    for scenario_dir in sorted(RESOURCES_DIR.iterdir()):
+        if not scenario_dir.is_dir():
+            continue
+        case_file = scenario_dir / data_file
+        if case_file.exists():
+            cases.extend(json.loads(case_file.read_text(encoding="utf-8")))
+    return cases
 
 
 def case_params(data_file: str) -> list:
@@ -93,14 +102,6 @@ def case_params(data_file: str) -> list:
         ]
         params.append(pytest.param(case, marks=marks, id=case["id"]))
     return params
-
-
-def preview_text(value: object, limit: int = 300) -> str:
-    """Return a bounded preview of a long text, appending the total length when truncated."""
-    text = "" if value is None else str(value)
-    if len(text) > limit:
-        return text[:limit] + f"…({len(text)} chars)"
-    return text
 
 
 # ---------------------------------------------------------------------------
@@ -203,8 +204,9 @@ def _build_server() -> A2ATServer:
 def _apply_mock_preset(mock_llm: MockLLMClient, mock_cfg: dict | None) -> None:
     if not mock_cfg:
         return
-    if mock_cfg.get("slot_result") == "INVALID_SLOT_RESULT":
-        mock_llm.slot_result = INVALID_SLOT_RESULT
+    name = mock_cfg.get("slot_result")
+    if name in SLOT_RESULTS:
+        mock_llm.slot_result = SLOT_RESULTS[name]
 
 
 def _resolve_args(args: dict, step_results: list) -> dict:
@@ -225,7 +227,7 @@ def _summarize(result: object) -> dict[str, object]:
             out[field] = getattr(result, field)
     prompt_text = getattr(result, "prompt_text", None)
     if prompt_text is not None:
-        out["prompt_text"] = preview_text(prompt_text)
+        out["prompt_text"] = prompt_text
     return out
 
 
@@ -392,11 +394,11 @@ def _record_rows(session) -> list[dict[str, object]]:
                 "case_category": rec.get("case_category", ""),
                 "result": result,
                 "duration_ms": int(rep_call.duration * 1000),
-                "steps": _json_dump(rec.get("steps", [])),
-                "assertions": _json_dump(rec.get("assertions", [])),
+                "steps": rec.get("steps", []),
+                "assertions": rec.get("assertions", []),
                 "llm_call_count": len(mock_llm.calls) if mock_llm else 0,
                 "llm_calls": ";".join(_llm_call_types(mock_llm)),
-                "step_trace": _json_dump(_step_trace(mock_llm)),
+                "step_trace": _step_trace(mock_llm),
             }
         )
     return rows
@@ -414,9 +416,28 @@ def pytest_sessionfinish(session, exitstatus):
     if not rows:
         return
     EVIDENCE_DIR.mkdir(parents=True, exist_ok=True)
-    out = EVIDENCE_DIR / f"review_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
-    with open(out, "w", encoding="utf-8-sig", newline="") as handle:
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+
+    # 1. 过程缓存 CSV（JSON 列宽表，保留旧格式）
+    csv_out = EVIDENCE_DIR / f"review_{ts}.csv"
+    with open(csv_out, "w", encoding="utf-8-sig", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS)
         writer.writeheader()
-        writer.writerows(rows)
-    print(f"\n[a2a-t-sdk recorder] 测试过程数据已写入: {out}")
+        for row in rows:
+            csv_row = dict(row)
+            for key in ("steps", "assertions", "step_trace"):
+                csv_row[key] = _json_dump(row[key])
+            writer.writerow(csv_row)
+    print(f"\n[a2a-t-sdk recorder] 测试过程数据已写入: {csv_out}")
+
+    # 2. 测试报告 XLSX（两个页签：测试流程 + 中间数据对比）
+    try:
+        import generate_report
+
+        cases = generate_report.load_cases()
+        wb = generate_report.build_report(rows, cases)
+        xlsx_out = EVIDENCE_DIR / f"review_{ts}.xlsx"
+        wb.save(xlsx_out)
+        print(f"[a2a-t-sdk recorder] 测试报告已写入: {xlsx_out}")
+    except Exception as exc:  # noqa: BLE001 - 报告生成失败不得影响测试结果
+        print(f"[a2a-t-sdk recorder] 生成 xlsx 报告失败（不影响测试结果）: {exc}")
