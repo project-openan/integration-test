@@ -142,7 +142,7 @@ Common preconditions as in S1; the test holds a center Bearer token (`POST /api/
 **008 - Real LLM (P2, `llm=real`)**
 - Preconditions: `SIT_LLM_MODE=real`; no Mock LLM rules.
 - Steps: `POST /api/v1/orchestrate/intent` with a natural-language complaint Intent (no marker); if `201`, execute by `psop_id`; read the record.
-- Assertions: the response is `201` with a PSOP whose tasks reference only registered agent names and declared skills and whose graph passes `GET /api/v1/orchestrate/psop/{id}`; the execution ends with `complete` or with a single `error` frame that names a task (a real-model planning defect is reported, not hidden); when it completes, the record is `success`. No wording is asserted.
+- Assertions: the response is `201` with a PSOP whose tasks reference only registered agent names and declared skills and whose graph passes `GET /api/v1/orchestrate/psop/{id}`; the execution ends with `complete` or with `error`: one step-level `error` frame names the failed step and the center's execution-outcome `error` frame (`Host Agent task failed`) follows, because the relay adds it to every failed run (`exec_engine.py`, `OrchestrationEngine.events`) (a real-model planning defect is reported, not hidden); when it completes, the record is `success`. No wording is asserted.
 - Cleanup: delete the PSOP if one was saved.
 
 ## 6. Assertion and Evidence Rules

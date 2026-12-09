@@ -319,6 +319,9 @@ def test_real_llm_generated_psop_validates_and_executes(center, run_id, psop_fac
     else:
         flows.assert_terminal(frames, "error")
         errors = of_type(frames, "error")
-        assert len(errors) == 1 and errors[0]["data"].get("step"), errors
+        # the center relays the SDK's step-level error and then adds its own execution-outcome error
+        # frame ("Host Agent task failed") for a failed run; the failed step is read from the former
+        step_errors = [e["data"] for e in errors if e["data"].get("step")]
+        assert len(step_errors) == 1 and step_errors[0].get("error_code") == "workflow.step_failed", errors
     psop_factory.delete_all()                                               # 4
     psop_factory.assert_deleted()
