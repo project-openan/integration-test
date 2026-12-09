@@ -142,7 +142,7 @@ Note: the sample worker never proposes twice (after ACCEPT it validates and runs
 - Steps: execute; read both `task_response` frames, the frames after them and the record.
 - Assertions: the City1 `task_response` status is `success` (with its accepted negotiation); the City9 `task_response` status is `failed` with a transport-family `error_code`; `merge_analysis` never starts; the stream ends with `error`; the record `status=failed`.
 - Cleanup: delete the PSOP; deregister the card.
-- Status: the assertion on the City1 `task_response` is blocked by an open component defect (`docs/reports/26-winter/sit-component-defects.md`, entry `SIT-spn-line-full-process-005`); the test is `xfail(strict=True)` until it is fixed.
+- Status: the assertion on the City1 `task_response` is blocked by an open component defect; the test is `xfail(strict=True)` until it is fixed.
 
 **006 - Authorized recovery result pushed over Notification-T (P0)**
 - Preconditions: the Host Agent lifecycle has delivered the whitelist policy and opened its subscription (Host Agent up); the test opens its own `service-recovery` subscription on City1 (`POST /a2a/json/message:stream`) and reads the `notification-subscription` artifact; a single-city City1 PSOP (S1 variant B) exists.
