@@ -15,11 +15,39 @@ case = partial(fit, "orchestration-center")
 PUBLIC = "/api/v1"
 
 
+def _managed_card(name, *, organization):
+    """Registration-complete card fixture.
+
+    The shared ``registry_fixtures._card`` is intentionally minimal and is
+    rejected by registry-center since PR #115 (issue #105): registration,
+    update and publish require non-empty ``supportedInterfaces``, a present
+    ``capabilities`` and a non-empty per-interface ``protocolBinding``. This
+    case registers, updates and deletes cards through the real registry, so
+    it carries its own complete card instead of the shared minimal one.
+    """
+    return {
+        "name": name,
+        "description": "Registry E2E fixture",
+        "version": "1.0.0",
+        "provider": {"organization": organization, "url": "https://example.invalid/"},
+        "capabilities": {"streaming": False},
+        "supportedInterfaces": [{
+            "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0.0",
+            "url": f"https://fixture.invalid/{name}",
+        }],
+        "defaultInputModes": ["text"],
+        "defaultOutputModes": ["text"],
+        "skills": [{
+            "id": "lookup", "name": "Lookup", "description": "Registry E2E fixture", "tags": ["e2e"],
+        }],
+    }
+
+
 @case("FIT-orchestration-center-api-channel-005")
 def test_card_management_uses_admin_session_and_preserves_registry_key():
     """FIT-orchestration-center-api-channel-005: Enforce admin mutations before forwarding to the real registry."""
     from framework.live import REGISTRY, registry_client
-    from framework.registry_fixtures import _card, _change, _remove, _resource
+    from framework.registry_fixtures import _change, _remove, _resource
     from framework.center_deployment import password
 
     auth = f"{OC}/auth"
@@ -37,8 +65,8 @@ def test_card_management_uses_admin_session_and_preserves_registry_key():
         assert response_json(ordinary.get(f"{auth}/check"))["data"]["role"] == "user"
 
         organization = fixture_id("fit-center-cards")
-        target = _card(fixture_id("fit-managed"), organization=organization)
-        control = _card(fixture_id("fit-control"), organization=organization)
+        target = _managed_card(fixture_id("fit-managed"), organization=organization)
+        control = _managed_card(fixture_id("fit-control"), organization=organization)
         for item in (target, control):
             path = _resource(REGISTRY, item)
             response_json(registry.post(f"{REGISTRY}/agent-cards", json={"agentCards": [item]}), 201)
