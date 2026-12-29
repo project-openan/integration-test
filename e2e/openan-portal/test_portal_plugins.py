@@ -24,14 +24,14 @@ DISABLED = "openan-disabled-plugins"
 GROUPS = {
     "Orchestration Center": (("Workflow Management", "/orchestration"), ("Workflow Builder", "/orchestration-builder")),
     "Execution Center": (("Execution Center", "/execution"), ("Execution Statistics", "/execution-stats")),
-    "Observation Center": (("Observation Center", "/observation"), ("Third-party Observability", "/observation/third-party")),
+    "Observability Center": (("Observability Center", "/observation"), ("Third-party Observability", "/observation/third-party")),
     "AN Ontology": (("AN Ontology", "/an-ontology"),),
 }
 BUNDLE_LABELS = {
     "/registry": "Registry Center", "/orchestration": "Workflow Management",
     "/orchestration-builder": "Workflow Builder",
     "/showroom": "Demo Showcase", "/scenario-showcase": "Scenario Showcase",
-    "/an-ontology": "AN Ontology", "/observation": "Observation Center",
+    "/an-ontology": "AN Ontology", "/observation": "Observability Center",
     "/observation/third-party": "Third-party Observability",
 }
 
@@ -428,7 +428,7 @@ def test_breadcrumbs_follow_group_and_language(portal_page, bundles):
             page.wait_for_url(f"**{items[0][1]}")
     open_registry(page, base, expect, by_menu=True)
     expect(breadcrumb).to_have_count(0)
-    choose_child(page, "Observation Center", "Third-party Observability", "/observation/third-party")
+    choose_child(page, "Observability Center", "Third-party Observability", "/observation/third-party")
     en = breadcrumb.text_content()
     nav.get_by_role("button", name="中", exact=True).click()
     expect(breadcrumb).not_to_have_text(en)
@@ -486,7 +486,7 @@ def test_release_hashes_cover_served_manifests_and_assets(browser_page, bundles)
 
 @case("FIT-openan-portal-plugin-registry-014")
 def test_observation_task_list_loads_its_configured_data(portal_page):
-    """FIT-openan-portal-plugin-registry-014: Render task data from the configured observation plugin."""
+    """FIT-openan-portal-plugin-registry-014: Render task data from the configured observability plugin."""
     base, page, expect = portal_page
     data_url = setting("E2E_PORTAL_OBSERVATION_DATA_URL")
     if data_url:

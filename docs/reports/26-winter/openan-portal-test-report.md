@@ -30,7 +30,7 @@ All 42 cases of `testcases-openan-portal.csv` (P0 9 / P1 25 / P2 8), which the p
 | Orchestration Center | `5d4778e2`, MySQL persistence, `auth.register.enabled=true`, `auth.guest.allowed=true` |
 | Registry Center | `2e20b2be`, approval enabled; token identity; standalone web on 9004 for management cases |
 | Browser | Playwright Chromium headless (`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers`) |
-| LLM / observation | deterministic observation dataset served at `/plugins/observation-center/mock-collab-tasks.json` |
+| LLM / observability | deterministic observability dataset served at `/plugins/observation-center/mock-collab-tasks.json` |
 
 ### 1.4 Execution Period and Personnel
 

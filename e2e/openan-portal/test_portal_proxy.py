@@ -136,7 +136,7 @@ def recovered_observation(stack, port, calls):
 
 @case("FIT-openan-portal-subapp-mount-013")
 def test_observation_upstream_outage_and_recovery_keep_portal_available(browser_page):
-    """FIT-openan-portal-subapp-mount-013: Route around an unavailable observation backend and recover without Portal restart."""
+    """FIT-openan-portal-subapp-mount-013: Route around an unavailable observability backend and recover without Portal restart."""
     _, page, expect = browser_page
     site = Path(required("E2E_PORTAL_SOURCE"))
     observation_port = free_port()
