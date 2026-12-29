@@ -140,10 +140,10 @@ def test_observation_named_export_shares_bundle_without_duplicate_roots(portal_p
     expect(root).to_have_count(1)
     expect(page.locator('[aria-label="Breadcrumb"]')).to_contain_text("Third-party Observability")
     expect(page.get_by_text("Plugin Error", exact=True)).to_have_count(0)
-    choose_child(page, "Observation Center", "Observation Center", "/observation")
+    choose_child(page, "Observability Center", "Observability Center", "/observation")
     expect(root).to_have_count(1)
     expect(third_party).to_be_hidden()
-    choose_child(page, "Observation Center", "Third-party Observability", "/observation/third-party")
+    choose_child(page, "Observability Center", "Third-party Observability", "/observation/third-party")
     expect(root).to_have_count(1)
     expect(third_party).to_be_visible()
     assert len(bundle_requests) == 1
